@@ -581,6 +581,8 @@ const directVenteLink = location.hash === '#vente';
 // Lien direct partageable vers la "Collection Donkey Kong" (ex: .../#dk) : même principe,
 // connexion visiteur automatique puis recherche "kong" appliquée d'office.
 const directDkLink = location.hash === '#dk';
+// Lien direct vers le catalogue en mode visiteur, sans écran de connexion (.../#visiteur).
+const directGuestLink = location.hash === '#visiteur';
 const state = { section: directVenteLink ? 'vente' : 'jeux', q: directDkLink ? 'kong' : '', mode:'all', value:null };
 
 // Isole le numéro de suite d'un titre (ex : "Toy-Con 02 : Kit Robot", "... 3 OST...") pour le
@@ -1396,7 +1398,7 @@ auth.onAuthStateChanged(user=>{
     document.body.classList.toggle('is-readonly', isReadOnly());
     document.getElementById('visitorBadge').hidden = !isReadOnly();
     if(!appStarted){ appStarted = true; init(); }
-  } else if(directVenteLink || directDkLink){
+  } else if(directVenteLink || directDkLink || directGuestLink){
     authGate.hidden = true;
     auth.signInAnonymously().catch(err=>{
       console.error(err);
