@@ -2397,10 +2397,10 @@ function renderCard(g, editMode){
     <div class="card-preview ${previewClass}" id="cardPreview" style="aspect-ratio:${previewRatio};max-width:${Math.round(previewNum*260)}px;margin-left:auto;margin-right:auto;">${previewInner}${previewHintHtml}${previewRemoveHtml}${previewCameraHtml}${priceBurstHtml}</div>
     ${editMode ? '<input type="file" id="f_photofile" accept="image/*" class="sr-only"><input type="file" id="f_photocamera" accept="image/*" capture="environment" class="sr-only">' : ''}
     <h2 class="card-title" id="cardTitle">${editMode ? '' : escapeHtml(g.n)}</h2>
-    <div class="card-sub">${escapeHtml(g.cat)}${isNewEntry ? ' · Nouvelle fiche' : (g.id && g.id.startsWith('u') ? ' · Ajout personnel' : '')}</div>
+    <div class="card-sub">${g.movedFrom ? 'Déplacement vers Jeux' : escapeHtml(g.cat)}${g.movedFrom ? '' : isNewEntry ? ' · Nouvelle fiche' : (g.id && g.id.startsWith('u') ? ' · Ajout personnel' : '')}</div>
     ${saleBannerHtml}
     <dl class="fields">${fieldsHtml}</dl>
-    <p class="card-error" id="cardError">Le titre et la plateforme sont nécessaires pour enregistrer cette fiche.</p>
+    <p class="card-error" id="cardError">Le titre, l'univers et la plateforme sont nécessaires pour enregistrer cette fiche.</p>
     <div class="card-actions" id="cardActions"></div>
   `;
 
@@ -2471,6 +2471,7 @@ function renderCard(g, editMode){
     if(addGroupSel){
       addGroupSel.addEventListener('change', ()=>{
         const group = TYPE_GROUPS.find(g=>g.value===addGroupSel.value);
+        if(group.value !== 'jeuxvideo' && g.movedFrom){ backToCatalogType(g, group.types[0].value); return; }
         if(group.value !== 'jeuxvideo'){ closeCard(); openCatalogCard(null, true, group.types[0].value); return; }
         document.getElementById('fieldAddSubtype').hidden = false;
       });
@@ -2480,6 +2481,7 @@ function renderCard(g, editMode){
       addTypeSel.addEventListener('change', ()=>{
         const val = addTypeSel.value;
         if(val === 'jeu') return;
+        if(g.movedFrom){ backToCatalogType(g, val); return; }
         closeCard();
         openCatalogCard(null, true, val);
       });
@@ -2498,7 +2500,7 @@ function renderCard(g, editMode){
     saveBtn.addEventListener('click', ()=>saveCard(g, isNewEntry, saveBtn));
     const cancelBtn = document.createElement('button');
     cancelBtn.className='btn'; cancelBtn.type='button'; cancelBtn.textContent='Annuler';
-    cancelBtn.addEventListener('click', ()=> isNewEntry ? closeCard() : renderCard(g, false));
+    cancelBtn.addEventListener('click', ()=> g.movedFrom ? openCatalogCard(g.movedFrom) : isNewEntry ? closeCard() : renderCard(g, false));
     actions.appendChild(saveBtn); actions.appendChild(cancelBtn);
   } else {
     const closeBtn = document.createElement('button');
@@ -2521,6 +2523,17 @@ function renderCard(g, editMode){
   }
 }
 
+// Les jeux vivent dans une autre collection Firestore (games) que le reste (catalog) : la fiche
+// passe par le formulaire Jeu, et movedFrom dit à saveCard de retirer l'original.
+function gameFromCatalogItem(it){
+  const match = allGames.find(g=>g.p===it.consoleLiee);
+  return {id:null, movedFrom:it.id, n:it.n, p:match ? match.p : '', cat:it.cat || (match ? match.cat : ''), y:it.y||'', g:'', pub:it.editeur||'', dev:'', f:'', ed:'', r:'', img:it.img||'', vente:!!it.vente, prix:it.prix||''};
+}
+// Retour en arrière avant enregistrement : reprend la fiche d'origine avec ce qui vient d'être saisi.
+function backToCatalogType(g, type){
+  const {n, y, vente, prix} = readForm();
+  renderCatalogCard(Object.assign({}, findCatalogItem(g.movedFrom), {n, y, vente, prix, img:g.img, type, sousCat:''}), true);
+}
 function renderCatalogCard(it, editMode){
   editMode = editMode && !isReadOnly();
   cardEl.style.setProperty('--accent', `var(${catAccentVar(it.cat)})`);
@@ -2533,12 +2546,11 @@ function renderCatalogCard(it, editMode){
   let fieldsHtml = '';
   if(editMode){
     const currentGroup = TYPE_GROUP_OF[it.type] || 'jeuxvideo';
-    const jvTypes = TYPE_GROUPS[0].types.filter(t=>isNewEntry || t.value !== 'jeu');
     fieldsHtml += `<div class="field required"><dt>Type</dt><dd><select id="f_typeGroup">
         ${TYPE_GROUPS.map(g=>`<option value="${g.value}" ${currentGroup===g.value?'selected':''}>${escapeHtml(g.label)}</option>`).join('')}
       </select></dd></div>`;
     fieldsHtml += `<div class="field required" id="fieldTypeSubtype" ${currentGroup==='jeuxvideo'?'':'hidden'}><dt>Collection</dt><dd><select id="f_type">
-        ${jvTypes.map(o=>`<option value="${o.value}" ${it.type===o.value?'selected':''}>${escapeHtml(o.label)}</option>`).join('')}
+        ${TYPE_GROUPS[0].types.map(o=>`<option value="${o.value}" ${it.type===o.value?'selected':''}>${escapeHtml(o.label)}</option>`).join('')}
       </select></dd></div>`;
     const nomFieldHtml = `<div class="field required"><dt>Nom</dt><dd><input type="text" id="f_n" value="${escapeAttr(it.n)}" placeholder="Nom de l'objet"></dd></div>`;
     if(!namedByMusic) fieldsHtml += nomFieldHtml;
@@ -2646,8 +2658,9 @@ function renderCatalogCard(it, editMode){
     });
     document.getElementById('f_type').addEventListener('change', e=>{
       const newType = e.target.value;
-      if(newType === 'jeu'){ closeCard(); openCard(null, true); return; }
+      if(newType === 'jeu' && isNewEntry){ closeCard(); openCard(null, true); return; }
       const vals = readCatalogForm();
+      if(newType === 'jeu'){ renderCard(gameFromCatalogItem(Object.assign({}, it, vals)), true); return; }
       renderCatalogCard(Object.assign({}, it, vals, {type:newType, sousCat: newType===it.type ? it.sousCat : ''}), true);
     });
     const sousCatSel = document.getElementById('f_sousCat_sel');
@@ -2726,15 +2739,25 @@ async function saveCard(g, isNewEntry, btn){
   if(isReadOnly()) return;
   const vals = readForm();
   vals.img = g.img || '';
-  if(!vals.n || !vals.p){ document.getElementById('cardError').classList.add('show'); return; }
+  if(!vals.n || !vals.cat || !vals.p){ document.getElementById('cardError').classList.add('show'); return; }
   btn.disabled = true;
   const closeAfter = closeCardAfterSave;
   closeCardAfterSave = false;
   try{
     if(isNewEntry){
       const id = 'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-      await gamesCol.doc(id).set(vals);
-      showToast('Fiche ajoutée au fichier');
+      if(g.movedFrom){
+        const oldRef = catalogCol.doc(g.movedFrom), original = Object.assign({}, findCatalogItem(g.movedFrom));
+        delete original.id;
+        await db.batch().set(gamesCol.doc(id), vals).delete(oldRef).commit();
+        showUndoToast('Fiche déplacée dans Jeux', async ()=>{
+          try{ await db.batch().set(oldRef, original).delete(gamesCol.doc(id)).commit(); if(currentCardId === id) closeCard(); showToast('Déplacement annulé'); }
+          catch(err){ console.error(err); alert("Impossible d'annuler le déplacement."); }
+        });
+      } else {
+        await gamesCol.doc(id).set(vals);
+        showToast('Fiche ajoutée au fichier');
+      }
       closeAfter ? closeCard() : openCard(id, false);
     } else {
       await gamesCol.doc(g.id).update(vals);
